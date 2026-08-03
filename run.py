@@ -5,7 +5,7 @@ Transcribes the video into a PDF sheet (and a playback mp4) next to it.
 """
 
 # Path to the piano video to transcribe:
-VIDEO = "/Users/eddie/Downloads/new video of music i wrote.mp4"
+VIDEO = "/Users/my_name/Downloads/new video of music i wrote.mp4"
 
 MAKE_PLAYBACK_VIDEO = True   # also render an mp4 that plays the transcription
 EXPORT_PAGE_JPGS = False     # also save one JPG per page
