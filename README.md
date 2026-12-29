@@ -13,7 +13,7 @@ mkdir -p "$HOME/Downloads/Piano-Pages-1.0.0"
 cd "$HOME/Downloads/Piano-Pages-1.0.0"
 base=https://github.com/derxir/piano-score-converter/releases/download/v1.0.0
 file=Piano-Pages-1.0.0-macOS-arm64.zip
-curl -fLO "$base/$file" && curl -fLO "$base/$file.sha256" &&
+curl -fLO "$base/$file" && curl -fL -o "$file.sha256" "$base/$file.sha256?download=1" &&
   shasum -a 256 -c "$file.sha256" &&
   ditto -x -k "$file" . &&
   open "Piano Pages.app"
