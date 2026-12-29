@@ -18,7 +18,7 @@ Examples:
 """
 from __future__ import annotations
 import argparse, glob, os, subprocess, sys, warnings
-warnings.filterwarnings("ignore")
+
 os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
 
 import numpy as np
@@ -26,7 +26,7 @@ import scipy.signal, scipy.signal.windows
 if not hasattr(scipy.signal, "gaussian"):                 # scipy>=1.13 moved it
     scipy.signal.gaussian = scipy.signal.windows.gaussian
 
-import vision, sheet
+import sheet
 
 CHECKPOINT = os.path.expanduser(
     "~/piano_transcription_inference_data/note_F1=0.9677_pedal_F1=0.9186.pth")
@@ -45,17 +45,30 @@ def extract_audio(video, wav, sr):
 
 # ---------------------------------------------------------------- transcription
 def transcribe_bytedance(wav16k, out_mid):
-    if not (os.path.exists(CHECKPOINT) and os.path.getsize(CHECKPOINT) > 1.6e8):
-        os.makedirs(os.path.dirname(CHECKPOINT), exist_ok=True)
+    checkpoint = os.environ.get("PIANO_CHECKPOINT", CHECKPOINT)
+    if not (os.path.exists(checkpoint) and os.path.getsize(checkpoint) > 1.6e8):
+        os.makedirs(os.path.dirname(os.path.abspath(checkpoint)), exist_ok=True)
         log("downloading ByteDance checkpoint (~170MB, one-time)")
-        subprocess.run(["curl", "-sSL", "-o", CHECKPOINT, CKPT_URL], check=True)
+        subprocess.run(["curl", "-fsSL", "-o", checkpoint, CKPT_URL], check=True)
+    # Only convert the known upstream pre-zip archive, never an arbitrary pickle.
+    import hashlib, zipfile, torch
+    if not zipfile.is_zipfile(checkpoint):
+        with open(checkpoint, "rb") as source:
+            digest = hashlib.file_digest(source, "sha256").hexdigest()
+            if digest != "c3fa9730725bf4a762f1c14bc80cd5986eacda01b026f5a4a2525cd607876141":
+                raise ValueError("Unknown legacy checkpoint")
+            checkpoint += ".zip.pth"
+            if not os.path.isfile(checkpoint):
+                source.seek(0)
+                weights = torch.load(source, map_location="cpu", weights_only=False)
+                torch.save({"model": weights["model"]}, checkpoint)
     import soundfile as sf
     from piano_transcription_inference import PianoTranscription
     audio = sf.read(wav16k)[0].astype(np.float32)
     if audio.ndim > 1:
         audio = audio.mean(axis=1)
     log("running ByteDance piano transcription (CPU)...")
-    PianoTranscription(device="cpu").transcribe(audio, out_mid)
+    PianoTranscription(device="cpu", checkpoint_path=checkpoint).transcribe(audio, out_mid)
 
 
 def transcribe_basicpitch(wav, out_mid):
@@ -86,15 +99,17 @@ def detect_tempo(onsets, lo=65.0, hi=180.0, step=0.5):
 def main():
     ap = argparse.ArgumentParser(description="Piano video -> sheet music PDF")
     ap.add_argument("video")
+    ap.add_argument("--engine", choices=["bytedance", "basic-pitch"])
+    ap.add_argument("--pickup", type=float, default=0, help="leading rest in quarter notes")
     ap.add_argument("--out", help="output PDF (default <video>.sheet.pdf)")
-    ap.add_argument("--audio-only", action="store_true", help="basic-pitch + pitch split (no vision)")
+    ap.add_argument("--audio-only", action="store_true", help="skip vision")
     ap.add_argument("--video", dest="playback", action="store_true", help="also render a playback mp4")
     ap.add_argument("--jpg", action="store_true", help="also export one JPG per page")
     ap.add_argument("--bpm", type=float, default=None, help="force tempo (default: auto)")
-    ap.add_argument("--grid", type=float, default=0.25)
-    ap.add_argument("--ts", default="4/4")
+    ap.add_argument("--grid", type=float, default=None)
+    ap.add_argument("--ts", default=None)
     ap.add_argument("--scale", type=int, default=38)
-    ap.add_argument("--split", type=int, default=60, help="pitch split point (audio-only)")
+    ap.add_argument("--split", type=int, default=None, help="pitch split point (audio-only)")
     ap.add_argument("--title", default=None)
     ap.add_argument("--composer", default="")
     ap.add_argument("--hand-fps", type=float, default=12.0)
@@ -113,16 +128,20 @@ def main():
     out_mid = os.path.splitext(out_pdf)[0] + ".mid"
     stale = lambda p: a.fresh or not os.path.exists(p)
 
-    if a.audio_only:
+    if a.audio_only or video.lower().endswith((".mp3", ".wav", ".flac", ".m4a")) or a.engine == "basic-pitch":
+        from notation import arrange
+        engine = a.engine or "basic-pitch"
         wav = os.path.join(wdir, "audio.wav")
-        extract_audio(video, wav, 44100)
-        transcribe_basicpitch(wav, out_mid)
-        import pretty_midi
-        onsets = [n.start for i in pretty_midi.PrettyMIDI(out_mid).instruments for n in i.notes]
-        bpm = a.bpm or round(detect_tempo(onsets)[0]); log(f"tempo: {bpm} BPM")
-        score = sheet.build_score(out_mid, bpm, a.grid, a.split, a.ts, title, a.composer)
-        sub = f"Audio-only (basic-pitch)   Tempo ~{bpm} BPM"
+        extract_audio(video, wav, 16000 if engine == "bytedance" else 44100)
+        (transcribe_bytedance if engine == "bytedance" else transcribe_basicpitch)(wav, out_mid)
+        score, bpm = arrange(out_mid, a)
+        score.metadata.title = title
+        sub = f"Solo piano    /    {engine}    /    approx. {bpm} BPM"
     else:
+        import vision
+        a.ts = a.ts or "4/4"
+        a.grid = a.grid or .25
+        a.split = a.split if a.split is not None else 60
         wav = os.path.join(wdir, "audio16k.wav")
         notes = os.path.join(wdir, "notes.mid")
         calib = os.path.join(wdir, "calibration.json")

@@ -14,3 +14,10 @@ rankings/
 *.musicxml
 *.pdf
 *.playback.mp4
+
+# Local recordings and build products
+*.mp3
+*.mp4
+*.pth
+*.app/
+swift-cache/

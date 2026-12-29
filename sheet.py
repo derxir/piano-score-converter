@@ -118,21 +118,34 @@ def engrave(xml_path, pdf_path, scale=38, title=None, subtitle=None):
     tk.setOptions({**_VRV, "scale": scale, "adjustPageHeight": False, "breaks": "auto",
                    "header": "none", "footer": "none", "pageMarginLeft": 80,
                    "pageMarginRight": 80, "pageMarginTop": 340 if title else 100,
-                   "pageMarginBottom": 80, "spacingStaff": 8, "spacingSystem": 10})
-    if not tk.loadFile(xml_path):
+                   "pageMarginBottom": 80, "spacingStaff": 14, "spacingLinear": 0.4, "spacingNonLinear": 0.65, "spacingSystem": 10})
+    from xml.etree import ElementTree as ET
+    doc = ET.parse(xml_path)
+    # The subtitle already supplies tempo. Avoid unsupported music text glyphs in svglib.
+    for measure in doc.findall(".//measure"):
+        for direction in measure.findall("direction"):
+            if direction.find(".//metronome") is not None:
+                measure.remove(direction)
+    if not tk.loadData(ET.tostring(doc.getroot(), encoding="unicode")):
         raise RuntimeError(f"Verovio failed to load {xml_path}")
     n_pages = tk.getPageCount()
     PAD = 10
     c = canvas.Canvas(pdf_path, pagesize=A4)
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+    pdfmetrics.registerFont(UnicodeCIDFont("HeiseiMin-W3"))
+    c.setTitle(title or "Piano")
     for pg in range(1, n_pages + 1):
         d = svg2rlg(io.StringIO(tk.renderToSVG(pg)))
         pw, ph = d.width + PAD, d.height
         c.setPageSize((pw, ph))
         renderPDF.draw(d, c, PAD, 0)
         if pg == 1 and title:
-            c.setFont("Helvetica-Bold", 17); c.drawCentredString(pw / 2, ph - 40, title)
+            c.setFont("HeiseiMin-W3", 17); c.drawCentredString(pw / 2, ph - 40, title)
             if subtitle:
                 c.setFont("Helvetica-Oblique", 9.5); c.drawCentredString(pw / 2, ph - 58, subtitle)
+        c.setFont("Helvetica", 9)
+        c.drawCentredString(pw/2, 12, str(pg))
         c.showPage()
     c.save()
     return n_pages
