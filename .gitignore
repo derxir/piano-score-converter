@@ -21,3 +21,5 @@ rankings/
 *.pth
 *.app/
 swift-cache/
+.build/
+dist/

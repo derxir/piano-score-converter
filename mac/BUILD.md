@@ -1,7 +1,10 @@
-From this repository root in work/repo, use a Mac with Swift and uv.
-Run uv venv ../.venv --python 3.11 and uv pip install --python ../.venv/bin/python -r mac-arm64.lock
-Then uv pip install --python ../.venv/bin/python --target ../youtube nodejs-wheel==24.19.0 yt-dlp-ejs==0.9.0
-Use the bundled FFmpeg binary from imageio_ffmpeg on PATH.
-Run PIANO_CHECKPOINT="$PWD/../model.pth" ../.venv/bin/python transcribe.py input.mp3 --audio-only --engine bytedance --out output/bytedance.pdf
-Run bash mac/build.sh to assemble the local application in ../../outputs.
-For the alternate engine use --engine basic-pitch. Run ../.venv/bin/python test_notation.py and ../.venv/bin/python audit.py output/bytedance to verify.
+# Apple Silicon build
+
+Follow the [build commands](../README.md#build-and-run-from-source) from a fresh checkout. Run scripts from the repository root. The first build requires access to Python package indexes and Zenodo.
+
+- `bash mac/build.sh` creates the managed Python environment and model cache in `.build/`. It converts the pinned legacy checkpoint once. The resulting application runs independently of this cache.
+- `open "dist/Piano Pages.app"` launches the app.
+- `bash mac/package.sh` checks the signature, creates a ZIP, tests the archive and writes a SHA-256 file.
+- A rebuild moves the previous app into a staging directory under `.build/`. These local build files can occupy several GB.
+
+The release workflow builds on an Apple Silicon macOS runner. A separate publish job creates the GitHub release from the tag and uploads the ZIP and checksum. Update the version in Info.plist and the README before tagging a new release.

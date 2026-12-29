@@ -30,7 +30,7 @@ import sheet
 
 CHECKPOINT = os.path.expanduser(
     "~/piano_transcription_inference_data/note_F1=0.9677_pedal_F1=0.9186.pth")
-CKPT_URL = "https://zenodo.org/record/4034264/files/CRNN_note_F1%3D0.9677_pedal_F1%3D0.9186.pth?download=1"
+CKPT_URL = "https://zenodo.org/records/4034264/files/CRNN_note_F1%3D0.9677_pedal_F1%3D0.9186.pth?download=1"
 
 
 def log(m): print(f"[transcribe] {m}", flush=True)
@@ -44,12 +44,12 @@ def extract_audio(video, wav, sr):
 
 
 # ---------------------------------------------------------------- transcription
-def transcribe_bytedance(wav16k, out_mid):
+def prepare_checkpoint():
     checkpoint = os.environ.get("PIANO_CHECKPOINT", CHECKPOINT)
     if not (os.path.exists(checkpoint) and os.path.getsize(checkpoint) > 1.6e8):
         os.makedirs(os.path.dirname(os.path.abspath(checkpoint)), exist_ok=True)
         log("downloading ByteDance checkpoint (~170MB, one-time)")
-        subprocess.run(["curl", "-fsSL", "-o", checkpoint, CKPT_URL], check=True)
+        subprocess.run(["curl", "-fsSL", "--retry", "3", "-o", checkpoint, CKPT_URL], check=True)
     # Only convert the known upstream pre-zip archive, never an arbitrary pickle.
     import hashlib, zipfile, torch
     if not zipfile.is_zipfile(checkpoint):
@@ -62,6 +62,11 @@ def transcribe_bytedance(wav16k, out_mid):
                 source.seek(0)
                 weights = torch.load(source, map_location="cpu", weights_only=False)
                 torch.save({"model": weights["model"]}, checkpoint)
+    return checkpoint
+
+
+def transcribe_bytedance(wav16k, out_mid):
+    checkpoint = prepare_checkpoint()
     import soundfile as sf
     from piano_transcription_inference import PianoTranscription
     audio = sf.read(wav16k)[0].astype(np.float32)
